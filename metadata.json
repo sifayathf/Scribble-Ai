@@ -1,0 +1,7 @@
+{
+  "name": "Scribble AI",
+  "description": "A high-end, AI-powered workspace for notes, code, and presentations with rich media and resizing capabilities.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
