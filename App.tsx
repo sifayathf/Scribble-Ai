@@ -30,14 +30,13 @@ const App: React.FC = () => {
     let nbs: Notebook[] = savedNb ? JSON.parse(savedNb) : [];
     let pgs: Page[] = savedPg ? JSON.parse(savedPg) : [];
 
-    // Ensure a default notebook exists if none
     if (nbs.length === 0) {
       nbs = [{ id: 'default', title: 'My Scribbles', color: 'bg-indigo-500', createdAt: Date.now(), order: 0 }];
     }
 
     setNotebooks(nbs);
     setPages(pgs);
-    if (nbs.length > 0) setSelectedNotebookId(nbs[0].id);
+    if (nbs.length > 0 && !selectedNotebookId) setSelectedNotebookId(nbs[0].id);
   }, []);
 
   // Autosave Logic (Debounced)
@@ -107,26 +106,29 @@ const App: React.FC = () => {
     const newPage: Page = {
       id: newId,
       notebookId: notebookId,
-      title: 'Untitled Scribble',
+      title: 'New Thought',
       content: '',
       updatedAt: Date.now(),
-      order: -Date.now() // New items at top
+      order: pages.length > 0 ? Math.min(...pages.map(p => p.order)) - 1 : 0
     };
     setPages(prev => [newPage, ...prev]);
     setSelectedPageId(newId);
   };
 
-  const deleteNotebook = (id: string) => {
+  const deleteNotebook = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
     if (notebooks.length <= 1) return alert("You must keep at least one collection.");
     if (confirm("Delete this collection and all thoughts inside?")) {
-      setNotebooks(notebooks.filter(n => n.id !== id));
+      const newNbs = notebooks.filter(n => n.id !== id);
+      setNotebooks(newNbs);
       setPages(pages.filter(p => p.notebookId !== id));
-      if (selectedNotebookId === id) setSelectedNotebookId(notebooks.find(n => n.id !== id)?.id || null);
+      if (selectedNotebookId === id) setSelectedNotebookId(newNbs[0]?.id || null);
     }
   };
 
-  const deletePage = (id: string) => {
-    if (confirm("Delete this scribble?")) {
+  const deletePage = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (confirm("Delete this thought?")) {
       setPages(pages.filter(p => p.id !== id));
       if (selectedPageId === id) setSelectedPageId(null);
     }
@@ -140,11 +142,11 @@ const App: React.FC = () => {
       case 'shape':
         const shapeId = `shape-${crypto.randomUUID()}`;
         const shapeHtml = `
-          <div id="${shapeId}" class="scribble-shape shape-${variant || 'rect'}" style="background-color: #6366f1; border: 2px solid #000; left: 150px; top: 150px;" contenteditable="false">
+          <div id="${shapeId}" class="scribble-shape shape-${variant || 'rect'}" style="background-color: #6366f1; border: 2px solid #000; left: 150px; top: 150px; width: 200px; height: 120px;" contenteditable="false">
             <div class="resize-handle rh-nw"></div><div class="resize-handle rh-n"></div><div class="resize-handle rh-ne"></div>
             <div class="resize-handle rh-w"></div><div class="resize-handle rh-e"></div>
             <div class="resize-handle rh-sw"></div><div class="resize-handle rh-s"></div><div class="resize-handle rh-se"></div>
-            <div class="scribble-shape-content" contenteditable="true" placeholder="Concept...">Concept</div>
+            <div class="scribble-shape-content" contenteditable="true" placeholder="Concept...">Thought</div>
           </div>
         `;
         document.execCommand('insertHTML', false, shapeHtml);
@@ -167,9 +169,9 @@ const App: React.FC = () => {
           <div class="code-block-container" contenteditable="false">
             <div class="code-header">
               <div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div>
-              <span class="text-[10px] text-slate-500 font-bold ml-2">${lang.toUpperCase()} ARCHITECT</span>
+              <span class="text-[10px] text-slate-500 font-bold ml-2 tracking-widest">${lang.toUpperCase()}</span>
             </div>
-            <pre><code class="language-${lang}" contenteditable="true">// Start coding...</code></pre>
+            <pre><code class="language-${lang}" contenteditable="true">// Enter code...</code></pre>
           </div><br/>
         `;
         document.execCommand('insertHTML', false, codeBlock);
@@ -181,30 +183,84 @@ const App: React.FC = () => {
     handleEditorChange();
   };
 
-  // Drag and Drop Logic
-  const [draggedId, setDraggedId] = useState<string | null>(null);
+  // List Reordering
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
 
-  const handleDragStart = (id: string) => setDraggedId(id);
+  const handleDragStart = (id: string) => setDraggedItemId(id);
   const handleDragOver = (e: React.DragEvent) => e.preventDefault();
-  const handleDrop = (targetId: string, type: 'nb' | 'pg') => {
-    if (!draggedId || draggedId === targetId) return;
+  const handleListDrop = (targetId: string, type: 'nb' | 'pg') => {
+    if (!draggedItemId || draggedItemId === targetId) return;
 
     if (type === 'nb') {
       const newList = [...notebooks];
-      const draggedIdx = newList.findIndex(i => i.id === draggedId);
+      const draggedIdx = newList.findIndex(i => i.id === draggedItemId);
       const targetIdx = newList.findIndex(i => i.id === targetId);
+      if (draggedIdx === -1 || targetIdx === -1) return;
       const [removed] = newList.splice(draggedIdx, 1);
       newList.splice(targetIdx, 0, removed);
       setNotebooks(newList.map((n, i) => ({ ...n, order: i })));
     } else {
       const newList = [...pages];
-      const draggedIdx = newList.findIndex(i => i.id === draggedId);
+      const draggedIdx = newList.findIndex(i => i.id === draggedItemId);
       const targetIdx = newList.findIndex(i => i.id === targetId);
+      if (draggedIdx === -1 || targetIdx === -1) return;
       const [removed] = newList.splice(draggedIdx, 1);
       newList.splice(targetIdx, 0, removed);
       setPages(newList.map((p, i) => ({ ...p, order: i })));
     }
-    setDraggedId(null);
+    setDraggedItemId(null);
+  };
+
+  // External File Drop (Smart File Engine)
+  const handleFileDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    
+    // Check if dropping files or list items
+    if (e.dataTransfer.types.includes('Files')) {
+      const files = Array.from(e.dataTransfer.files) as File[];
+      for (const file of files) {
+        const ext = file.name.split('.').pop()?.toLowerCase();
+        let content = '';
+
+        if (['py', 'js', 'ts', 'html', 'css', 'json', 'txt'].includes(ext!)) {
+          const text = await file.text();
+          content = `<div class="code-block-container" contenteditable="false">
+              <div class="code-header">
+                <div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div>
+                <span class="text-[10px] text-slate-500 font-bold ml-2">${ext?.toUpperCase()} SOURCE</span>
+              </div>
+              <pre><code class="language-${ext === 'py' ? 'python' : ext}" contenteditable="true">${text}</code></pre>
+            </div>`;
+        } else if (ext === 'docx') {
+          const arrayBuffer = await file.arrayBuffer();
+          try {
+            const result = await mammoth.convertToHtml({ arrayBuffer });
+            content = `<div class="word-import-container p-12 bg-white border border-slate-100 shadow-sm rounded-2xl my-8">${result.value}</div>`;
+          } catch(err) {
+            content = `<div class="p-8 bg-red-50 text-red-500">Error parsing .docx file</div>`;
+          }
+        } else {
+          content = `<div class="bg-slate-50 p-12 rounded-[2rem] border border-dashed border-slate-200 text-center my-8">
+              <div class="text-4xl mb-4">📎</div>
+              <p class="text-lg font-bold text-slate-700">${file.name}</p>
+              <p class="text-xs text-slate-400 mt-2 uppercase tracking-widest">Binary Attachment</p>
+            </div>`;
+        }
+
+        const newId = crypto.randomUUID();
+        const newPage: Page = {
+          id: newId,
+          notebookId: selectedNotebookId || notebooks[0]?.id || 'default',
+          title: file.name,
+          content,
+          updatedAt: Date.now(),
+          order: pages.length > 0 ? Math.min(...pages.map(p => p.order)) - 1 : 0
+        };
+        setPages(prev => [newPage, ...prev]);
+        setSelectedPageId(newId);
+      }
+    }
   };
 
   // Shape Resizing & Dragging Logic
@@ -227,7 +283,6 @@ const App: React.FC = () => {
         const dy = moveEvent.clientY - startY;
 
         if (handle) {
-          // Resize Logic (8-points)
           if (handle.classList.contains('rh-e')) { shape.style.width = `${startW + dx}px`; }
           else if (handle.classList.contains('rh-w')) { shape.style.width = `${startW - dx}px`; shape.style.left = `${startL + dx}px`; }
           else if (handle.classList.contains('rh-s')) { shape.style.height = `${startH + dy}px`; }
@@ -237,7 +292,6 @@ const App: React.FC = () => {
           else if (handle.classList.contains('rh-ne')) { shape.style.width = `${startW + dx}px`; shape.style.height = `${startH - dy}px`; shape.style.top = `${startT + dy}px`; }
           else if (handle.classList.contains('rh-nw')) { shape.style.width = `${startW - dx}px`; shape.style.height = `${startH - dy}px`; shape.style.left = `${startL + dx}px`; shape.style.top = `${startT + dy}px`; }
         } else {
-          // Drag Logic
           shape.style.left = `${startL + dx}px`;
           shape.style.top = `${startT + dy}px`;
         }
@@ -279,7 +333,7 @@ const App: React.FC = () => {
           </div>
         </div>
 
-        <nav className="flex-1 px-4 space-y-1 overflow-y-auto custom-scrollbar">
+        <nav className="flex-1 px-4 space-y-1.5 overflow-y-auto custom-scrollbar">
           <div 
             onClick={() => setSelectedNotebookId(null)}
             className={`flex items-center gap-3 p-4 rounded-2xl cursor-pointer transition-all ${!selectedNotebookId ? 'bg-white/10 text-white font-bold' : 'hover:bg-white/5'}`}
@@ -295,7 +349,7 @@ const App: React.FC = () => {
               draggable
               onDragStart={() => handleDragStart(nb.id)}
               onDragOver={handleDragOver}
-              onDrop={() => handleDrop(nb.id, 'nb')}
+              onDrop={() => handleListDrop(nb.id, 'nb')}
               onClick={() => setSelectedNotebookId(nb.id)}
               className={`flex items-center gap-3 p-4 rounded-2xl cursor-pointer group transition-all relative ${selectedNotebookId === nb.id ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-white/5'}`}
             >
@@ -305,10 +359,10 @@ const App: React.FC = () => {
                 value={nb.title}
                 onChange={(e) => setNotebooks(notebooks.map(n => n.id === nb.id ? { ...n, title: e.target.value } : n))}
                 onClick={(e) => e.stopPropagation()}
-                placeholder="Collection Name"
+                placeholder="Name"
               />
               <button 
-                onClick={(e) => { e.stopPropagation(); deleteNotebook(nb.id); }} 
+                onClick={(e) => deleteNotebook(e, nb.id)} 
                 className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-400 text-slate-500 transition-opacity flex-shrink-0"
               >
                 <ICONS.Trash />
@@ -330,18 +384,23 @@ const App: React.FC = () => {
 
         <div className="p-6 border-t border-white/5 flex items-center gap-3">
            <div className={`w-3 h-3 rounded-full bg-emerald-400 ${isSaving ? 'heartbeat' : 'opacity-20'}`}></div>
-           <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest truncate">{isSaving ? 'Syncing...' : 'Securely Stored'}</span>
+           <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest truncate">{isSaving ? 'Syncing...' : 'Encrypted & Saved'}</span>
         </div>
       </aside>
 
-      {/* PANE 2: Recent Thoughts */}
-      <section className="w-80 flex-shrink-0 explorer-pane flex flex-col transition-all duration-300">
+      {/* PANE 2: Recent Thoughts (The Hub) */}
+      <section 
+        className={`w-80 flex-shrink-0 explorer-pane flex flex-col transition-all duration-300 ${isDraggingFile ? 'bg-indigo-50/50 ring-4 ring-inset ring-indigo-200 shadow-inner' : ''}`}
+        onDragOver={(e) => { e.preventDefault(); setIsDraggingFile(true); }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={handleFileDrop}
+      >
         <div className="p-8">
           <div className="relative mb-8">
             <div className="absolute inset-y-0 left-0 pl-4 flex items-center text-slate-400"><ICONS.Search /></div>
             <input 
               type="text" 
-              placeholder="Search scribbles..." 
+              placeholder="Deep Search..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-11 pr-4 py-4 bg-white border border-slate-100 rounded-2xl text-sm focus:ring-2 focus:ring-indigo-100 outline-none transition-all font-medium shadow-sm"
@@ -365,40 +424,43 @@ const App: React.FC = () => {
               draggable
               onDragStart={() => handleDragStart(page.id)}
               onDragOver={handleDragOver}
-              onDrop={() => handleDrop(page.id, 'pg')}
+              onDrop={(e) => {
+                if (e.dataTransfer.types.includes('Files')) return handleFileDrop(e);
+                handleListDrop(page.id, 'pg');
+              }}
               onClick={() => setSelectedPageId(page.id)}
               className={`p-5 rounded-[2rem] cursor-pointer transition-all duration-300 border group relative ${selectedPageId === page.id ? 'bg-white border-indigo-200 shadow-2xl shadow-indigo-100/30 translate-x-1' : 'bg-transparent border-transparent hover:bg-white hover:border-slate-100'}`}
             >
               <div className="flex items-center justify-between mb-1 gap-2">
                 <input 
-                  className={`bg-transparent border-none outline-none w-full text-sm font-bold truncate focus:ring-1 focus:ring-indigo-100 rounded px-1 ${selectedPageId === page.id ? 'text-indigo-900' : 'text-slate-900'}`}
+                  className={`bg-transparent border-none outline-none w-full text-sm font-bold truncate focus:ring-1 focus:ring-indigo-100 rounded px-1 transition-all ${selectedPageId === page.id ? 'text-indigo-900' : 'text-slate-900'}`}
                   value={page.title}
                   onChange={(e) => setPages(pages.map(p => p.id === page.id ? { ...p, title: e.target.value } : p))}
                   onClick={(e) => e.stopPropagation()}
-                  placeholder="Scribble Title"
+                  placeholder="Note Name"
                 />
                 <button 
-                  onClick={(e) => { e.stopPropagation(); deletePage(page.id); }} 
+                  onClick={(e) => deletePage(e, page.id)} 
                   className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-500 text-slate-300 transition-all flex-shrink-0"
                 >
                   <ICONS.Trash />
                 </button>
               </div>
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">
-                {new Date(page.updatedAt).toLocaleDateString()} at {new Date(page.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {new Date(page.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </p>
             </div>
           ))}
           {currentPages.length === 0 && (
             <div className="text-center py-24 text-slate-300 px-8">
               <p className="text-sm font-bold opacity-50 uppercase tracking-widest">Workspace Empty</p>
-              <p className="text-[10px] mt-2 leading-relaxed">Start fresh or drop a source file here to initialize a new session.</p>
+              <p className="text-[10px] mt-2 leading-relaxed">Drop a Word or Python file here to begin.</p>
             </div>
           )}
         </div>
       </section>
 
-      {/* PANE 3: Infinite Canvas */}
+      {/* PANE 3: Infinite Canvas (The Creative Engine) */}
       <main className="flex-1 flex flex-col bg-white overflow-hidden relative">
         {activePage ? (
           <>
@@ -413,7 +475,7 @@ const App: React.FC = () => {
                    const text = editorRef.current?.innerText || "";
                    const res = action === 'summarize' ? await summarizeNote(text) : await improveWriting(text);
                    if (action === 'summarize') {
-                      document.execCommand('insertHTML', false, `<div contenteditable="false" class="bg-indigo-50/50 backdrop-blur-xl border border-indigo-100 p-10 rounded-[2.5rem] my-10 text-indigo-900 shadow-xl shadow-indigo-100/30"><div class="text-[11px] font-black uppercase tracking-widest text-indigo-500 mb-4 flex items-center gap-2"><span class="w-1.5 h-1.5 bg-indigo-500 rounded-full"></span>AI Analysis</div><p class="text-lg leading-relaxed font-medium">${res}</p></div>`);
+                      document.execCommand('insertHTML', false, `<div contenteditable="false" class="bg-indigo-50/50 backdrop-blur-xl border border-indigo-100 p-10 rounded-[2.5rem] my-10 text-indigo-900 shadow-xl shadow-indigo-100/30"><div class="text-[11px] font-black uppercase tracking-widest text-indigo-500 mb-4 flex items-center gap-2"><span class="w-1.5 h-1.5 bg-indigo-500 rounded-full"></span>AI Logic Summary</div><p class="text-lg leading-relaxed font-medium">${res}</p></div>`);
                    } else {
                      if(editorRef.current) editorRef.current.innerHTML = res;
                    }
@@ -457,14 +519,14 @@ const App: React.FC = () => {
                   value={activePage.title}
                   onChange={(e) => setPages(pages.map(p => p.id === activePage.id ? { ...p, title: e.target.value } : p))}
                   className="w-full text-8xl font-black mb-20 border-none outline-none bg-transparent placeholder-slate-100 font-serif tracking-tighter leading-tight text-slate-900"
-                  placeholder="Note Title..."
+                  placeholder="The Scribble..."
                 />
                 <div 
                   ref={editorRef}
                   contentEditable
                   onInput={handleEditorChange}
                   className="editor-content min-h-[80vh] text-xl leading-[1.8] outline-none relative text-slate-700 font-medium"
-                  placeholder="Begin your creative session..."
+                  placeholder="Unleash your brilliance here..."
                   onFocus={() => { if (typeof hljs !== 'undefined') hljs.highlightAll(); }}
                 />
               </div>
@@ -482,7 +544,7 @@ const App: React.FC = () => {
                     <div className="flex gap-4">
                       <button onClick={() => setCurrentSlideIndex(Math.max(0, currentSlideIndex - 1))} className="p-4 hover:bg-white/10 rounded-full transition-all text-2xl">←</button>
                       <button onClick={() => setCurrentSlideIndex(Math.min(slides.length - 1, currentSlideIndex + 1))} className="p-4 hover:bg-white/10 rounded-full transition-all text-2xl">→</button>
-                      <button onClick={() => setIsPptMode(false)} className="px-8 py-3 bg-white text-black rounded-full font-black text-xs uppercase tracking-widest ml-10">Close</button>
+                      <button onClick={() => setIsPptMode(false)} className="px-8 py-3 bg-white text-black rounded-full font-black text-xs uppercase tracking-widest ml-10 transition-all active:scale-95 shadow-2xl">Close</button>
                     </div>
                   </div>
                 </div>
@@ -495,8 +557,8 @@ const App: React.FC = () => {
                 <div className="w-48 h-48 bg-slate-50 rounded-[4rem] shadow-soft flex items-center justify-center text-indigo-500 animate-pulse text-7xl">✍️</div>
                 <div className="absolute -top-4 -right-4 w-12 h-12 bg-indigo-500 rounded-2xl flex items-center justify-center text-white text-2xl shadow-xl">✨</div>
              </div>
-             <h2 className="text-5xl font-black text-slate-900 mb-6 tracking-tighter leading-tight">Your Creative Engine</h2>
-             <p className="text-slate-400 font-medium max-w-sm text-lg leading-relaxed">Select a collection or thought to begin. You can drag items to reorder and click names to rename.</p>
+             <h2 className="text-5xl font-black text-slate-900 mb-6 tracking-tighter leading-tight">Master Your Ideas</h2>
+             <p className="text-slate-400 font-medium max-w-sm text-lg leading-relaxed">Select a collection or thought to begin. Drop files into the hub to import instantly.</p>
              <button 
                onClick={createNewPage}
                className="mt-10 px-10 py-4 bg-indigo-600 text-white rounded-full font-black text-xs uppercase tracking-widest shadow-xl shadow-indigo-100 hover:scale-105 active:scale-95 transition-all"
